@@ -6,6 +6,8 @@ On a phone the app is the screen. On a wider window it sits inside an iPhone fra
 
 Live demo, once Pages is enabled: <https://altieri3000.github.io/momo-prototype/>
 
+V2, the driving session from the Figma frames, is at <https://altieri3000.github.io/momo-prototype/v2/>. The first visit walks through band setup. `/v2/?reset` starts that walk again. V1 is unchanged.
+
 ## Run locally
 
 ```bash
