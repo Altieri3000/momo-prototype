@@ -55,6 +55,8 @@ export class StageAudio {
   private priming = false
   private pendingReject: ((err: DOMException) => void) | null = null
   private clearPlay: (() => void) | null = null
+  private pending: Promise<void> | null = null
+  private pendingUrl = ''
   private listeners = new Set<MeterFn>()
   private raf = 0
   private source: MeterSource = 'idle'
@@ -90,10 +92,13 @@ export class StageAudio {
   unlock(): void {
     const ctx = this.context()
     void ctx.resume()
+    this.wire()
     if (this.unlocked) return
     this.unlocked = true
     this.priming = true
     const el = this.element()
+    el.volume = 1
+    el.muted = false
     el.src = SILENCE
     const pending = el.play()
     if (pending) {
@@ -118,6 +123,7 @@ export class StageAudio {
   }
 
   play(url: string): Promise<void> {
+    if (this.pending && this.pendingUrl === url) return this.pending
     this.context()
     void this.ctx?.resume()
     this.priming = false
@@ -125,14 +131,24 @@ export class StageAudio {
     this.abortPlay()
     this.source = 'out'
     const el = this.element()
-    return new Promise((resolve, reject) => {
+    el.volume = 1
+    el.muted = false
+    const promise = new Promise<void>((resolve, reject) => {
+      const finish = () => {
+        if (this.pending === promise) {
+          this.pending = null
+          this.pendingUrl = ''
+        }
+      }
       const onEnd = () => {
         cleanup()
+        finish()
         if (this.source === 'out') this.source = this.micAnalyser ? 'mic' : 'idle'
         resolve()
       }
       const onErr = () => {
         cleanup()
+        finish()
         reject(new DOMException('audio failed', 'NotSupportedError'))
       }
       const cleanup = () => {
@@ -146,16 +162,15 @@ export class StageAudio {
       el.addEventListener('ended', onEnd)
       el.addEventListener('error', onErr)
       el.src = url
-      try {
-        el.currentTime = 0
-      } catch {
-        /* not seekable yet */
-      }
       el.play().catch((err: unknown) => {
         cleanup()
+        finish()
         reject(err instanceof DOMException ? err : new DOMException(String(err), 'NotAllowedError'))
       })
     })
+    this.pending = promise
+    this.pendingUrl = url
+    return promise
   }
 
   private abortPlay(): void {
@@ -168,6 +183,8 @@ export class StageAudio {
   }
 
   stop(): void {
+    this.pending = null
+    this.pendingUrl = ''
     this.abortPlay()
     this.el?.pause()
     this.offset = 0

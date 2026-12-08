@@ -113,6 +113,7 @@ export default function App() {
   const auto = useRef(0)
   const clip = useRef(0)
   const scriptTimer = useRef(0)
+  const holdingPointer = useRef(false)
   const scriptedRef = useRef(false)
   const liveRef = useRef('')
   const onSpeech = useRef<(text: string) => void>(() => undefined)
@@ -177,7 +178,10 @@ export default function App() {
       if (screen === 'listening') {
         liveRef.current = text
         setLiveText(text)
-        if (matchUtterance(text, 'ask') === 'cancel') dispatch({ type: 'cancel' })
+        if (matchUtterance(text, 'ask') === 'cancel') {
+          stage.stop()
+          dispatch({ type: 'cancel' })
+        }
         return
       }
       if (screen === 'connected') {
@@ -185,16 +189,26 @@ export default function App() {
         return
       }
       if (screen === 'working' && matchUtterance(text, 'cancel') === 'cancel') {
+        stage.stop()
         dispatch({ type: 'cancel' })
         return
       }
       if (screen === 'answers') {
         const intent = matchUtterance(text, 'yesno')
-        if (intent === 'yes') dispatch({ type: 'allow' })
-        if (intent === 'no') dispatch({ type: 'deny' })
+        if (intent === 'yes') {
+          stage.unlock()
+          void stage.play(AUDIO.p01())
+          dispatch({ type: 'allow' })
+        }
+        if (intent === 'no') {
+          stage.stop()
+          dispatch({ type: 'deny' })
+        }
         return
       }
       if (screen === 'handoff' && matchUtterance(text, 'return') === 'return') {
+        stage.unlock()
+        void stage.play(AUDIO.m04())
         dispatch({ type: 'return' })
       }
     }
@@ -223,8 +237,8 @@ export default function App() {
       void (async () => {
         try {
           await stage.play(AUDIO.m01())
-        } catch {
-          /* missing file or a cancelled turn */
+        } catch (err) {
+          if (!alive() || (err as { name?: string })?.name === 'AbortError') return
         }
         if (!alive()) return
         const left = 4000 - (performance.now() - started)
@@ -297,7 +311,6 @@ export default function App() {
     return () => {
       if (auto.current === id) auto.current += 1
       cancelAnimationFrame(raf)
-      stage.stop()
     }
   }, [session.screen, session.band, replay, freeze])
 
@@ -331,7 +344,7 @@ export default function App() {
   }
 
   function hold() {
-    if (sessionRef.current.screen !== 'home') return
+    if (sessionRef.current.screen !== 'home' || holdingPointer.current) return
     arm()
     liveRef.current = ''
     setLiveText('')
@@ -339,15 +352,29 @@ export default function App() {
     setScripted(false)
     setListenSeconds(0)
     dispatch({ type: 'hold' })
+    const end = () => {
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
+      holdingPointer.current = false
+      release()
+    }
+    holdingPointer.current = true
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
   }
 
   function release() {
     if (sessionRef.current.screen !== 'listening' || scriptedRef.current) return
     const said = liveRef.current
     if (matchUtterance(said, 'ask') === 'cancel') {
+      stage.stop()
       dispatch({ type: 'cancel' })
       return
     }
+    // Start the line in this gesture. The talk plate unmounts on press, so a
+    // later effect would be outside the browser's audio unlock and stay silent.
+    stage.unlock()
+    void stage.play(AUDIO.m01())
     scriptedRef.current = true
     setScripted(true)
     window.clearTimeout(scriptTimer.current)
@@ -395,7 +422,10 @@ export default function App() {
       ? Math.floor((clock / durations.m02) * ANSWER_WORDS)
       : 0
 
-  const onTab = (tab: Tab) => dispatch({ type: 'tab', tab })
+  const onTab = (tab: Tab) => {
+    stage.stop()
+    dispatch({ type: 'tab', tab })
+  }
 
   return renderScreen(session.screen, session.band, {
     heard: session.heard,
@@ -477,7 +507,7 @@ function renderScreen(screen: Screen, band: Band, view: View) {
         scripted={view.scripted}
         live={view.liveText}
         bins={view.micBins}
-        onCancel={() => view.dispatch({ type: 'cancel' })}
+        onCancel={() => { stage.stop(); view.dispatch({ type: 'cancel' }) }}
         onSend={view.release}
       />
     )
@@ -491,8 +521,8 @@ function renderScreen(screen: Screen, band: Band, view: View) {
         progress={view.progress}
         spoken={view.spoken}
         bins={view.outBins}
-        onAllow={() => view.dispatch({ type: 'allow' })}
-        onDeny={() => view.dispatch({ type: 'deny' })}
+        onAllow={() => { view.unlock(); void stage.play(AUDIO.p01()); view.dispatch({ type: 'allow' }) }}
+        onDeny={() => { stage.stop(); view.dispatch({ type: 'deny' }) }}
         onOpen={() => view.dispatch({ type: 'inert' })}
       />
     )
@@ -503,8 +533,8 @@ function renderScreen(screen: Screen, band: Band, view: View) {
         clock={view.clock}
         total={view.guestTotal}
         bins={view.outBins}
-        onBack={() => view.dispatch({ type: 'return' })}
-        onReplay={view.replay}
+        onBack={() => { view.unlock(); void stage.play(AUDIO.m04()); view.dispatch({ type: 'return' }) }}
+        onReplay={() => { view.unlock(); void stage.play(AUDIO.loop()); view.replay() }}
         onAbleton={() => view.dispatch({ type: 'inert' })}
       />
     )
