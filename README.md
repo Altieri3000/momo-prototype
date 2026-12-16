@@ -8,6 +8,8 @@ Live demo, once Pages is enabled: <https://altieri3000.github.io/momo-prototype/
 
 V2, the driving session from the Figma frames, is at <https://altieri3000.github.io/momo-prototype/v2/>. The first visit walks through band setup. `/v2/?reset` starts that walk again. V1 is unchanged.
 
+V3, the n1 showcase (Dark Midjourney and Light Nothing), is at <https://altieri3000.github.io/momo-prototype/v3/>. The first visit pairs the band, then Home plays three scripted lines. `/v3/?reset` starts pairing again. A control above the phone switches skins. V1 and V2 are unchanged.
+
 ## Run locally
 
 ```bash
